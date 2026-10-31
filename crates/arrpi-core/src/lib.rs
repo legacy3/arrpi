@@ -5,6 +5,7 @@ pub mod arguments;
 mod commands;
 pub mod config;
 pub mod contracts;
+pub mod downloads;
 pub mod error;
 pub mod executor;
 pub mod library;
@@ -24,6 +25,7 @@ pub mod tracking;
 #[derive(Debug)]
 pub struct Commands {
     pub policy: policy::Policy,
+    pub downloads: Option<downloads::Links>,
     pub sources: source::Sources,
     registry: registry::Registry,
     events: Option<executor::Events>,

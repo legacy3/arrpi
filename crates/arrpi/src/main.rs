@@ -4,6 +4,7 @@ mod auth;
 mod calendar;
 mod cli;
 mod commands;
+mod downloads;
 mod error;
 mod feeds;
 mod ical;
@@ -215,7 +216,7 @@ fn build_gateway(
     let events =
         arrpi_core::executor::Events::new(arrpi_adapters::storage::SqliteEvents::new(store));
 
-    Gateway::with_state(
+    let mut gateway = Gateway::with_state(
         config,
         tokio::time::Instant::now,
         Some(events),
@@ -225,7 +226,24 @@ fn build_gateway(
     .map_err(|error| {
         tracing::debug!(event="settings_gateway",category=%error);
         error::ApiError::BAD_QUERY
-    })
+    })?;
+
+    if let Some(policy) = &config.downloads {
+        let issuer = arrpi_adapters::downloads::Issuer::new(
+            policy.clone(),
+            || chrono::Utc::now().timestamp(),
+            &config.clients,
+        )
+        .map_err(|failure| {
+            tracing::debug!(event="download_configuration",category=%failure);
+            error::ApiError::BAD_QUERY
+        })?;
+
+        gateway.commands.downloads = Some(arrpi_core::downloads::Links::new(issuer.clone()));
+        gateway.downloads = Some(issuer);
+    }
+
+    Ok(gateway)
 }
 
 fn open_settings(

@@ -38,6 +38,7 @@ Only permitted tools are advertised.
 
 | Workflow             | Tools                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| File downloads       | `download_link` (operator grant; requires an explicit delivery proxy)                                                           |
 | Installed library    | `list_movies`, `list_series`, `search_library`                                                                                  |
 | Catalog and details  | `search_media`, `media_details`, `media_details_batch`                                                                          |
 | Requests             | `my_requests`, `request_status`, `request_profiles`, `request_movie`, `request_series`, `request_media_batch`, `cancel_request` |
@@ -153,3 +154,60 @@ Seerr 3.5.0 has no reliable ordinary-account endpoint for the last completed ful
 Operator history endpoint `GET /v1/config/mcp/audit` accepts `client`, `offset`, `limit`, optional fuzzy `query` (128 characters), exact `tool` and `outcome`, and RFC3339 `since`. Filtering spans all retained entries within one account; pagination stays newest first. Read access requires `config:manage`; this does not expose history to MCP requesters.
 
 Movie details also read Seerr’s IMDb/Rotten Tomatoes endpoint; TV details read its available Rotten Tomatoes ratings. Use `media_details_batch` to compare those with library-query scores. Missing external scores remain absent; failures mark `ratings_complete: false` without losing usable metadata.
+
+## Original-file download links
+
+`download_link` is optional. It requires a configured `downloads` policy and a separate
+`<source>:library-download` grant on a Radarr or Sonarr source. Library viewing and the
+Media assistant presets do not grant file access. Administrators retain their usual
+full access. The tool resolves the current native file fresh; it never accepts a path
+or uses Plex. Use `search_library` for the native movie/series ID and `series_episodes`
+for a TV episode ID:
+
+```json
+{ "source": "radarr", "item_id": 42 }
+```
+
+```json
+{ "source": "sonarr", "item_id": 17, "episode_id": 219 }
+```
+
+The result contains `url`, `filename`, `size_bytes` and `expires_at`. Links are bearer
+credentials: anyone possessing one can download that one file until expiry. The default
+maximum lifetime is four hours; callers may shorten it with `expires_in_seconds`.
+Expiry is checked when a request starts, including each resumed request; a transfer
+already in progress may finish. File replacement, account removal or grant revocation
+invalidates existing links. Rotating the client's key also revokes its links, including
+when a removed client is recreated with a new key. Rotate `downloads.key` to revoke every link at once.
+Disabling MCP prevents new tool calls; remove `downloads` to disable redemption too.
+
+Core holds no media mount and serves no media bytes. Configure an NGINX delivery proxy
+with a read-only media mount, an `internal` location and `disable_symlinks on`. The
+proxy forwards `/downloads/<token>` to `GET /v1/downloads/<token>` without sending
+browser cookies or authorization. Core validates the capability and responds with
+`X-Accel-Redirect`. NGINX serves the file, supporting HEAD and single byte ranges.
+An unproxied core URL returns no file bytes. Never expose the internal location directly.
+Keep capability paths out of access logs at every ingress/proxy layer. Rate-limit
+redemptions and concurrent transfers; native metadata is rechecked on every request.
+Ignore `X-Accel-Redirect` from all other upstreams sharing the delivery server. See
+[the NGINX integration configuration](../deploy/nginx.downloads.test.conf).
+
+Save the following optional settings through the protected configuration API or CLI.
+The signing key is masked in public settings and retained on ordinary settings edits;
+its private value is stored in the existing SQLite backup unit.
+
+```json
+{
+  "downloads": {
+    "base_url": "https://media.example.com/downloads/",
+    "key": "<generate at least 32 random characters>",
+    "ttl_seconds": 14400,
+    "roots": { "/data/media/": "/_arrpi_files/" }
+  }
+}
+```
+
+`roots` maps native directory prefixes to NGINX internal URI prefixes. Prefixes must
+be absolute and end in `/`; the filesystem root and traversal segments are refused.
+Mount only the corresponding media directories into the delivery proxy. Without this
+policy, download tools are undiscoverable and redemption returns 404.

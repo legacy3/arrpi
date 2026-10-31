@@ -4,6 +4,7 @@ pub mod budget;
 pub mod cache;
 mod crosswatch;
 mod discovery;
+pub mod downloads;
 pub use discovery::Probe;
 mod factory;
 pub mod http;

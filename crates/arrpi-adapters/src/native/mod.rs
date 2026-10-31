@@ -1,6 +1,7 @@
 //! Sonarr and Radarr adapters share bounded native mechanics behind distinct source types.
 
 mod calendar;
+mod downloads;
 mod maintenance;
 mod profiles;
 mod summaries;
@@ -235,6 +236,7 @@ macro_rules! native_sources {
 
             fn library(&self) -> Option<&dyn LibrarySource> { Some(&self.0) }
 
+            fn downloads(&self) -> Option<&dyn arrpi_core::downloads::DownloadSource> { Some(&self.0) }
             fn maintenance(&self) -> Option<&dyn arrpi_core::maintenance::MaintenanceSource> { Some(&self.0) }
 
             fn calendar(&self) -> Option<&dyn CalendarSource> { Some(&self.0) }

@@ -4,6 +4,7 @@ mod audit;
 mod batch;
 mod broker;
 mod calendar;
+mod downloads;
 mod library;
 mod maintenance;
 mod permissions;
@@ -40,6 +41,7 @@ impl Commands {
     ) -> Self {
         Self {
             policy: config.mcp.clone(),
+            downloads: None,
             sources,
             registry: Registry::new(config.mcp.limits),
             events: recording.events,
@@ -256,6 +258,8 @@ impl Commands {
         let caller = self.authorize(principal, tool).await?;
 
         match tool {
+            ToolId::DownloadLink => self.download_link(principal, args::decode(input)?).await,
+
             ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes

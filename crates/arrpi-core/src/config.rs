@@ -18,6 +18,8 @@ pub struct Config {
     pub instance: Instance,
     #[serde(default)]
     pub subscriptions: crate::subscriptions::Policy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloads: Option<crate::downloads::Policy>,
     pub sources: BTreeMap<String, Source>,
     pub clients: Vec<Client>,
     #[serde(default)]
@@ -237,6 +239,11 @@ impl Config {
 
         self.subscriptions.validate()?;
 
+        self.downloads
+            .as_ref()
+            .map(crate::downloads::Policy::validate)
+            .transpose()?;
+
         validate_service_bindings(&self.sources)?;
 
         for (name, source) in &self.sources {
@@ -244,6 +251,7 @@ impl Config {
                 || matches!(
                     name.as_str(),
                     "calendar"
+                        | "downloads"
                         | "seerr"
                         | "catalog"
                         | "requests"
@@ -541,7 +549,10 @@ impl SourceKind {
         }
 
         if matches!(self, Self::Sonarr | Self::Radarr)
-            && matches!(endpoint, "library-refresh" | "library-search")
+            && matches!(
+                endpoint,
+                "library-refresh" | "library-search" | "library-download"
+            )
         {
             return true;
         }

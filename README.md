@@ -116,7 +116,7 @@ cargo run --locked -p arrpi -- config key --database .arrpi/arrpi.sqlite
 
 ## MCP
 
-Requests and issues support stable **Seerr >=3.5.0, <4.0.0** releases and require **Plex-bound Seerr users**. Local, Jellyfin and Emby requester accounts are not supported yet. Native library and maintenance tools use separate source grants.
+Requests and issues support stable **Seerr >=3.5.0, <4.0.0** releases and require **Plex-bound Seerr users**. Local, Jellyfin and Emby requester accounts are not supported yet. Native library, maintenance and optional original-file download links use separate source grants. See [MCP tools](docs/mcp.md).
 
 1. Add Seerr and bind each ArrPi account to its Seerr user in **Settings**.
 2. Enable the server under **Settings → MCP**. Tool switches and limits are here too.

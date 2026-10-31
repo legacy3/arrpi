@@ -4,6 +4,7 @@ mod calendar;
 mod cli;
 mod commands;
 mod config;
+mod downloads;
 mod library;
 mod maintenance;
 mod oauth;

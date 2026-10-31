@@ -142,6 +142,11 @@ fn private(config: &Config) -> Result<Value, ApiError> {
     }
 
     value["subscriptions"]["master_key"] = credential(&config.subscriptions.master_key);
+
+    if let Some(downloads) = &config.downloads {
+        value["downloads"]["key"] = credential(&downloads.key);
+    }
+
     Ok(value)
 }
 
@@ -189,6 +194,17 @@ pub fn restore_secrets(config: &mut Config, current: &Config) -> Result<(), ApiE
             .as_ref()
             .ok_or(ApiError::BAD_QUERY)?
             .api_key
+            .clone();
+    }
+
+    if let Some(downloads) = &mut config.downloads
+        && downloads.key.missing()
+    {
+        downloads.key = current
+            .downloads
+            .as_ref()
+            .ok_or(ApiError::BAD_QUERY)?
+            .key
             .clone();
     }
 

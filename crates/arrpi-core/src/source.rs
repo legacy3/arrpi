@@ -256,6 +256,10 @@ pub trait ApiSource: Debug + Send + Sync {
         None
     }
 
+    fn downloads(&self) -> Option<&dyn crate::downloads::DownloadSource> {
+        None
+    }
+
     fn calendar(&self) -> Option<&dyn CalendarSource> {
         None
     }

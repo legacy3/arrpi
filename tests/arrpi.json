@@ -143,6 +143,11 @@
         "radarr:library-summary",
         "radarr:queue-summary"
       ]
+    },
+    {
+      "name": "download-operator",
+      "key": "fake-download-operator-key-0000000000000000000",
+      "permissions": ["radarr:library-download", "sonarr:library-download"]
     }
   ],
   "mcp": {
@@ -152,5 +157,13 @@
     "url": "http://fixtures:5055/",
     "api_key": "fake-seerr-key",
     "language": "en"
+  },
+  "downloads": {
+    "base_url": "http://127.0.0.1:4177/downloads/",
+    "key": "fake-download-signing-key-0000000000000000000",
+    "ttl_seconds": 60,
+    "roots": {
+      "/data/media/": "/_arrpi_files/"
+    }
   }
 }

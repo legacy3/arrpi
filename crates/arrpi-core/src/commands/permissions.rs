@@ -17,12 +17,17 @@ impl Commands {
         self.sources
             .iter()
             .filter(move |(name, source)| {
-                source.maintenance().is_some()
-                    && super::maintenance::maintenance_permitted(principal, name, tool)
-                    && (tool != ToolId::SeriesEpisodes
-                        || source
-                            .library()
-                            .is_some_and(|library| library.media_type() == MediaType::Tv))
+                (if tool == ToolId::DownloadLink {
+                    self.downloads.is_some()
+                        && source.downloads().is_some()
+                        && principal.allows(name, "library-download")
+                } else {
+                    source.maintenance().is_some()
+                        && super::maintenance::maintenance_permitted(principal, name, tool)
+                }) && (tool != ToolId::SeriesEpisodes
+                    || source
+                        .library()
+                        .is_some_and(|library| library.media_type() == MediaType::Tv))
             })
             .map(|(name, _)| name)
     }
@@ -84,7 +89,8 @@ impl Commands {
 
     pub(super) fn locally_permitted(&self, principal: &Principal, tool: ToolId) -> bool {
         match tool {
-            ToolId::RefreshMedia
+            ToolId::DownloadLink
+            | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes
             | ToolId::MediaCommandStatus => self.command_sources(principal, tool).next().is_some(),

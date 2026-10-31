@@ -34,6 +34,7 @@ use crate::{
 #[derive(Debug)]
 pub(crate) struct Gateway {
     pub(crate) clients: Vec<Access>,
+    pub(crate) downloads: Option<arrpi_adapters::downloads::Issuer>,
     pub(crate) oauth: Option<arrpi_adapters::oauth::Verifier>,
     pub(crate) policy: CachePolicy,
     pub(crate) instance: Instance,
@@ -79,6 +80,7 @@ impl Gateway {
 
         Ok(Self {
             clients,
+            downloads: None,
             oauth: arrpi_adapters::oauth::Verifier::new(config)?,
             policy: config.cache,
             instance: config.instance.clone(),
@@ -234,6 +236,11 @@ pub(crate) fn router_shared(gateway: Arc<Gateway>) -> Result<Router, ApiError> {
     }
 
     let public = Router::new()
+        .route(
+            "/v1/downloads/{token}",
+            get(crate::downloads::deliver)
+                .route_layer(middleware::from_fn_with_state(Arc::clone(&gateway), admit)),
+        )
         .route(
             "/health",
             get(|| async { Json(serde_json::json!({"status":"ok"})) }),

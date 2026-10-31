@@ -103,6 +103,7 @@ impl Commands {
             }
 
             ToolId::CancelRequest
+            | ToolId::DownloadLink
             | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes
@@ -170,6 +171,7 @@ impl Commands {
             }
 
             ToolId::ListIssues
+            | ToolId::DownloadLink
             | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes

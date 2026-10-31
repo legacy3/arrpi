@@ -394,3 +394,43 @@ fn missing_disabled_credentials_remain_missing_and_zero_page_limit_is_rejected()
         ApiError::BAD_QUERY
     );
 }
+
+#[test]
+fn download_signing_key_survives_masked_settings_edits_and_database_roundtrip() {
+    let store = memory();
+    let mut initial = config();
+
+    initial.downloads = Some(arrpi_core::downloads::Policy {
+        base_url: "https://files.example.test/downloads/".into(),
+        key: "fake-download-signing-key-00000000000000000000"
+            .to_owned()
+            .into(),
+        ttl_seconds: 14400,
+        roots: [("/data/media/".into(), "/_files/".into())].into(),
+    });
+    initial.validate().expect("valid delivery configuration");
+    store.seed(&initial).expect("seed");
+    let (revision, loaded) = store.load().expect("read").expect("settings");
+    let masked = public(&loaded).expect("public settings");
+
+    assert!(masked["downloads"]["key"].is_null());
+    assert!(!masked.to_string().contains("fake-download-signing"));
+    let mut edited: Config = serde_json::from_value(masked).expect("masked settings");
+
+    restore_secrets(&mut edited, &loaded).expect("retain signing key");
+    edited.downloads.as_mut().expect("policy").ttl_seconds = 600;
+    store.save(revision, &edited).expect("save settings");
+    let (_, saved) = store.load().expect("read edited").expect("settings");
+    let policy = saved.downloads.expect("policy");
+
+    assert_eq!(policy.ttl_seconds, 600);
+    assert_eq!(
+        policy.key.value(),
+        "fake-download-signing-key-00000000000000000000"
+    );
+    edited.downloads.as_mut().expect("policy").key = arrpi_core::secret::Secret::new();
+    let mut current = config();
+
+    current.downloads = None;
+    restore_secrets(&mut edited, &current).expect_err("cannot invent omitted signing key");
+}

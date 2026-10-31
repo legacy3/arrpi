@@ -315,6 +315,21 @@ export interface components {
       label: string;
       watcher: components["schemas"]["Watcher"];
     };
+    DownloadPolicy: {
+      /** @description Public, credential-free URL prefix ending in a slash. */
+      base_url: string;
+      /** @description Signing credential lives only in the private settings database. */
+      key: components["schemas"]["Credential"];
+      /** @description Absolute native POSIX directory prefixes mapped to internal NGINX URI prefixes. */
+      roots: {
+        [key: string]: string;
+      };
+      /**
+       * Format: uint32
+       * @default 14400
+       */
+      ttl_seconds: number;
+    };
     /**
      * @description Public native endpoints supported by the allowlisted gateway.
      * @enum {string}
@@ -565,6 +580,7 @@ export interface components {
        */
       cache: components["schemas"]["CachePolicy"];
       clients: components["schemas"]["Client"][];
+      downloads?: components["schemas"]["DownloadPolicy"] | null;
       /**
        * @default {
        *       "link": "https://github.com/legacy3/arrpi",

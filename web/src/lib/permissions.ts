@@ -75,6 +75,18 @@ export function permissionOptions(sources: Sources): PermissionOption[] {
           ...options(`${name}: media tools`, libraryReads, "media", name),
           ...options(`${name}: media tools`, maintenance, "media", name, true),
           ...options(
+            `${name}: file access`,
+            [
+              [
+                "library-download",
+                "Create temporary original-file download links",
+              ],
+            ],
+            "media",
+            name,
+            true,
+          ),
+          ...options(
             `${name}: direct API reads`,
             native.filter(([operation]) =>
               source.kind === "sonarr"

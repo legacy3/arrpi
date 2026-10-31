@@ -165,6 +165,23 @@ function readNativeDetail(kind: NativeKind, path: string): unknown {
     return value ? { ...value, status: "completed" } : undefined;
   }
 
+  const download = /^\/api\/v3\/(movie|moviefile)\/(990[12])$/.exec(path);
+
+  if (download && kind === "radarr") {
+    const id = Number(download[2]);
+
+    return download[1] === "movie"
+      ? { id, movieFile: { id } }
+      : {
+          id,
+          path:
+            id === 9901
+              ? "/data/media/movies/Movie Ä & test.mkv"
+              : "/data/media/Escape.mkv",
+          size: 64,
+        };
+  }
+
   const detail = /^\/api\/v3\/(series|movie)\/(\d+)$/.exec(path);
 
   if (!detail) {

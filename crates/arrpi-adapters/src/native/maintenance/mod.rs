@@ -2,6 +2,10 @@
 
 mod command;
 mod episodes;
+mod imports;
+mod outcomes;
+mod releases;
+mod write;
 
 use super::Native;
 use arrpi_core::{
@@ -122,6 +126,25 @@ impl Native {
 
 #[async_trait]
 impl MaintenanceSource for Native {
+    async fn list_releases(&self, args: arrpi_core::releases::Listing) -> Result<Value, ApiError> {
+        self.release_listing(args).await
+    }
+
+    async fn grab_release(&self, args: arrpi_core::releases::Grab) -> Result<Value, ApiError> {
+        self.grab(args).await
+    }
+
+    async fn manual_import(
+        &self,
+        args: arrpi_core::releases::ManualImport,
+    ) -> Result<Value, ApiError> {
+        self.import(args).await
+    }
+
+    async fn indexers(&self, no_cache: bool) -> Result<Value, ApiError> {
+        self.indexer_listing(no_cache).await
+    }
+
     async fn refresh(&self, item_id: u32) -> Result<Value, ApiError> {
         self.maintenance_version().await?;
         let item = self.item(item_id).await?;
@@ -149,7 +172,7 @@ impl MaintenanceSource for Native {
 
         self.maintenance_version().await?;
         let item = self.item(args.item_id).await?;
-        let mut noop = json!({"source":self.descriptor.name,"item_id":args.item_id,"accepted":false,"status":"nothing_to_search","reason":"no_eligible_episodes","title":item.title,"media_type":self.media_type});
+        let mut noop = json!({"source":self.descriptor.name,"item_id":args.item_id,"accepted":false,"grabbed":0,"status":"nothing_to_search","reason":"no_eligible_episodes","title":item.title,"media_type":self.media_type});
 
         if !item.monitored
             || (self.media_type == MediaType::Movie && args.missing_only && item.has_file)
@@ -160,7 +183,7 @@ impl MaintenanceSource for Native {
                 "unmonitored"
             });
 
-            return Ok(noop);
+            return Ok(releases::fresh(&self.descriptor.name, noop, true));
         }
 
         if !self
@@ -173,7 +196,7 @@ impl MaintenanceSource for Native {
         }
 
         let Some(body) = self.search_body(&args).await? else {
-            return Ok(noop);
+            return Ok(releases::fresh(&self.descriptor.name, noop, true));
         };
         let mut receipt = self.submit_command(body).await?;
 
@@ -193,13 +216,25 @@ impl MaintenanceSource for Native {
     }
 
     async fn command(&self, command_id: u32) -> Result<Value, ApiError> {
-        let bytes = self.fetch(&format!("command/{command_id}"), "").await?;
-        let value: Value = serde_json::from_slice(&bytes)?;
+        let value = self.command_value(command_id).await?;
+        let result = command::project(&self.descriptor.name, &value)?;
 
-        if value["id"] != command_id {
-            return Err(ApiError::INVALID_RESPONSE);
+        if result["finished"] == true {
+            if value["name"] == "ManualImport" {
+                return self.import_outcome(&value, result).await;
+            }
+
+            if value["status"] == "completed"
+                && value["name"]
+                    .as_str()
+                    .is_some_and(|n| n.ends_with("Search"))
+            {
+                return self.search_outcome(&value, result).await.map_err(|error| {
+                    crate::http::redacted_error(&error, ApiError::unknown_command(command_id))
+                });
+            }
         }
 
-        command::project(&self.descriptor.name, &value)
+        Ok(releases::fresh(&self.descriptor.name, result, true))
     }
 }

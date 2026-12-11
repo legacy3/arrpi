@@ -16,6 +16,10 @@ enum ErrorKind {
     #[error("unknown_outcome; inspect media details and your requests before resubmitting")]
     UnknownOutcome,
     #[error(
+        "unknown_outcome for native command #{command_id}; read media_command_status, never resubmit automatically"
+    )]
+    UnknownCommand { command_id: u32 },
+    #[error(
         "unknown_outcome; Seerr created request #{request_id} with a different profile; inspect request_status before resubmitting"
     )]
     ProfileMismatch { request_id: u64 },
@@ -109,6 +113,12 @@ impl ApiError {
     pub const INTERRUPTED: Self = Self(ErrorKind::Interrupted);
     pub const INTERNAL: Self = Self(ErrorKind::Internal);
 
+    /// Keep a verified native command coordinate when subsequent verification is uncertain.
+    #[must_use]
+    pub const fn unknown_command(command_id: u32) -> Self {
+        Self(ErrorKind::UnknownCommand { command_id })
+    }
+
     /// Preserve a static configuration rule without retaining rejected values.
     #[must_use]
     pub const fn configuration(error: crate::config::ConfigError) -> Self {
@@ -145,6 +155,13 @@ impl ApiError {
     #[must_use]
     pub fn from_payload(value: &Value) -> Option<Self> {
         match value.get("code")?.as_str()? {
+            "unknown_outcome" if value.get("command_id").and_then(Value::as_u64).is_some() => value
+                ["command_id"]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id > 0)
+                .map(Self::unknown_command),
+
             "unknown_outcome" => Some(
                 value
                     .get("request_id")
@@ -195,6 +212,7 @@ impl ApiError {
             | ErrorKind::UnsupportedMaintenanceVersion => 503,
             ErrorKind::Internal => 500,
             ErrorKind::UnknownOutcome
+            | ErrorKind::UnknownCommand { .. }
             | ErrorKind::ProfileMismatch { .. }
             | ErrorKind::Unavailable
             | ErrorKind::Timeout
@@ -229,7 +247,9 @@ impl ApiError {
             ErrorKind::QueueTimeout => "queue_timeout_retry_safe",
             ErrorKind::QuotaExceeded => "quota_exceeded",
             ErrorKind::UnsupportedVersion => "writes_disabled_unverified_version",
-            ErrorKind::UnknownOutcome | ErrorKind::ProfileMismatch { .. } => "unknown_outcome",
+            ErrorKind::UnknownOutcome
+            | ErrorKind::UnknownCommand { .. }
+            | ErrorKind::ProfileMismatch { .. } => "unknown_outcome",
             ErrorKind::Forbidden => "permission_denied",
             ErrorKind::Unauthorized => "authentication_required",
             ErrorKind::BadQuery => "invalid_arguments",
@@ -257,10 +277,24 @@ impl ApiError {
 
         if matches!(
             self.0,
-            ErrorKind::UnknownOutcome | ErrorKind::ProfileMismatch { .. }
+            ErrorKind::UnknownOutcome
+                | ErrorKind::UnknownCommand { .. }
+                | ErrorKind::ProfileMismatch { .. }
         ) {
             value["follow_up"] = serde_json::json!(
                 "Use request_status, media_details and my_requests to reconcile before resubmitting."
+            );
+        }
+
+        if self.code() == "unknown_outcome" {
+            value["retry_safe"] = serde_json::json!(false);
+            value["automatic_retry"] = serde_json::json!(false);
+        }
+
+        if let ErrorKind::UnknownCommand { command_id } = self.0 {
+            value["command_id"] = serde_json::json!(command_id);
+            value["follow_up"] = serde_json::json!(
+                "Read media_command_status for this source/command_id; do not resubmit the write."
             );
         }
 

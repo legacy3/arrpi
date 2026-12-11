@@ -233,6 +233,9 @@ pub struct Fresh {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchIssues {
+    pub reason: crate::issues::CloseReason,
+    #[serde(default)]
+    pub message: String,
     #[schemars(
         length(min = 1, max = 100),
         inner(range(min = 1, max = 4_294_967_295_u64))

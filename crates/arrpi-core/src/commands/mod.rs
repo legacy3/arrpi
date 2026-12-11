@@ -260,7 +260,11 @@ impl Commands {
         match tool {
             ToolId::DownloadLink => self.download_link(principal, args::decode(input)?).await,
 
-            ToolId::RefreshMedia
+            ToolId::ListReleases
+            | ToolId::GrabRelease
+            | ToolId::ManualImport
+            | ToolId::ListIndexers
+            | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes
             | ToolId::MediaCommandStatus => self.maintenance(principal, tool, input).await,
@@ -354,6 +358,8 @@ fn validate_page(input: &Value, maximum: usize) -> Result<(), ApiError> {
 
 fn outcome(result: &Result<Value, ApiError>) -> &str {
     match result {
+        Ok(value) if value["code"] == "unknown_outcome" => "unknown_outcome",
+
         Ok(value)
             if value
                 .get("failed")

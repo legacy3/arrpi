@@ -360,7 +360,23 @@ impl IssueSource for Backend {
         Backend::report_issue(self, binding, args).await
     }
 
-    async fn close(&self, binding: &Binding, issue_id: u64) -> Result<Value, ApiError> {
-        Backend::close_issue(self, binding, issue_id).await
+    async fn close(
+        &self,
+        binding: &Binding,
+        args: arrpi_core::issues::Close,
+    ) -> Result<Value, ApiError> {
+        Backend::close_issue(self, binding, args).await
+    }
+
+    async fn comment(
+        &self,
+        binding: &Binding,
+        args: arrpi_core::issues::Comment,
+    ) -> Result<Value, ApiError> {
+        Backend::comment_issue(self, binding, args).await
+    }
+
+    async fn reopen(&self, binding: &Binding, issue_id: u64) -> Result<Value, ApiError> {
+        Backend::reopen_issue(self, binding, issue_id).await
     }
 }

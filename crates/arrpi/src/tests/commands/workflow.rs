@@ -136,7 +136,7 @@ async fn owned_issue_batches_validate_before_dispatch_and_honor_leaf_switches() 
             &api,
             CLIENT_KEY,
             "close_issues_batch",
-            json!({"issue_ids":[8,99]}),
+            json!({"issue_ids":[8,99],"reason":"fixed"}),
         )
         .await,
     )
@@ -158,7 +158,7 @@ async fn owned_issue_batches_validate_before_dispatch_and_honor_leaf_switches() 
             &api,
             CLIENT_KEY,
             "close_issues_batch",
-            json!({"issue_ids":[8,8]})
+            json!({"issue_ids":[8,8],"reason":"fixed"})
         )
         .await
         .status(),
@@ -170,7 +170,7 @@ async fn owned_issue_batches_validate_before_dispatch_and_honor_leaf_switches() 
             &api,
             CLIENT_KEY,
             "close_issues_batch",
-            json!({"issue_ids":[8]}),
+            json!({"issue_ids":[8],"reason":"fixed"}),
         )
         .await,
     )
@@ -202,7 +202,7 @@ async fn audit_attributes_each_write_and_batch_item_without_messages_or_keys() {
         &api,
         CLIENT_KEY,
         "close_issues_batch",
-        json!({"issue_ids":[8,99]}),
+        json!({"issue_ids":[8,99],"reason":"fixed"}),
     )
     .await;
     let first = serde_json::to_value(state.statistics.write_audit("one", 0, 10).expect("audit"))

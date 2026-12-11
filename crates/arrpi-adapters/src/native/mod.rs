@@ -56,6 +56,7 @@ pub(crate) struct Native {
     queue_timeout: Duration,
     max_search_episodes: usize,
     max_episode_search: usize,
+    command_timeout: Duration,
 }
 
 impl Native {
@@ -96,6 +97,7 @@ impl Native {
             queue_timeout: Duration::from_secs(pools.write_limits.queue_timeout_seconds),
             max_search_episodes: pools.write_limits.max_search_episodes,
             max_episode_search: pools.write_limits.max_batch_items,
+            command_timeout: Duration::from_secs(pools.write_limits.batch_timeout_seconds),
         })
     }
 

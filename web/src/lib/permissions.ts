@@ -18,7 +18,7 @@ const requestReads = [
 const requestWrites = [
   ["requests:create", "Request media"],
   ["requests:cancel", "Cancel own pending requests"],
-  ["issues:create", "Report and close own issues"],
+  ["issues:create", "Report, comment on, close and reopen own issues"],
 ] as const;
 const libraryReads = [
   ["library-view", "Browse library and episode details"],
@@ -30,6 +30,8 @@ const libraryReads = [
 const maintenance = [
   ["library-refresh", "Refresh metadata and scan files"],
   ["library-search", "Search for missing releases"],
+  ["release-grab", "Manually grab a confirmed non-4K release"],
+  ["library-import", "Scan and copy-import confirmed downloaded files"],
 ] as const;
 const native = [
   ["series", "Read native TV data"],
@@ -160,7 +162,7 @@ export function permissionPresets(sources: Sources) {
     },
     {
       description:
-        "All media tools: browse and request media, manage own issues, refresh metadata and search for missing releases.",
+        "All media tools: browse and request media, manage own issues, refresh/search libraries and explicitly confirm release grabs or copy-only imports.",
       grants: assistant.map(({ value }) => value),
       id: "assistant",
       label: "Media assistant",

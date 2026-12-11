@@ -9,6 +9,7 @@ mod library;
 mod maintenance;
 mod oauth;
 mod proxy;
+mod release_control;
 mod rss;
 mod settings;
 mod subscriptions;

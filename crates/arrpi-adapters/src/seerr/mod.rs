@@ -165,6 +165,26 @@ impl Backend {
             .await
     }
 
+    async fn read_created(
+        &self,
+        binding: &Binding,
+        resource: &str,
+        posted: &Value,
+    ) -> Result<SourceRead<Value>, ApiError> {
+        let id = model::id(posted, "id")
+            .map_err(|error| crate::http::redacted_error(&error, ApiError::UNKNOWN_OUTCOME))?;
+        let saved = self
+            .call(binding, Method::GET, &format!("{resource}/{id}"), &[], None)
+            .await
+            .map_err(|error| crate::http::redacted_error(&error, ApiError::UNKNOWN_OUTCOME))?;
+
+        if saved["id"] != id {
+            return Err(ApiError::UNKNOWN_OUTCOME);
+        }
+
+        Ok(saved)
+    }
+
     fn prepare(
         &self,
         binding: Option<&Binding>,

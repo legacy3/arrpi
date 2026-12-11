@@ -13,10 +13,16 @@ import {
 } from "./media.ts";
 
 type Issue = {
+  comments: {
+    id: number;
+    message: string;
+    createdAt: string;
+    user: { id: number };
+  }[];
   createdBy: { id: number };
   id: number;
   issueType: number;
-  media: { mediaType: Kind; tmdbId: number };
+  media: { id: number; mediaType: Kind; tmdbId: number };
   problemEpisode?: number;
   problemSeason?: number;
   status: number;
@@ -101,10 +107,11 @@ async function createIssue(
   }
 
   const issue: Issue = {
+    comments: [],
     createdBy: { id: actor },
     id: nextId++,
     issueType: value.issueType,
-    media: { mediaType: item.kind, tmdbId: item.id },
+    media: { id: item.id + 100_000, mediaType: item.kind, tmdbId: item.id },
     status: 1,
     ...(typeof value.problemSeason === "number"
       ? { problemSeason: value.problemSeason }
@@ -464,7 +471,13 @@ async function reply(request: IncomingMessage, response: ServerResponse) {
   await write(request, response, actor, url.pathname);
 }
 
-function resolveIssue(response: ServerResponse, actor: number, id: number) {
+async function updateIssue(
+  request: IncomingMessage,
+  response: ServerResponse,
+  actor: number,
+  id: number,
+  action: string,
+) {
   const issue = issues.get(id);
 
   if (!issue || issue.createdBy.id !== actor) {
@@ -473,7 +486,25 @@ function resolveIssue(response: ServerResponse, actor: number, id: number) {
     return;
   }
 
-  issue.status = 2;
+  if (action === "comment") {
+    const value = (await body(request)) as { message?: unknown };
+
+    if (typeof value.message !== "string" || !value.message.trim()) {
+      response.writeHead(400).end('{"error":"missing comment"}');
+
+      return;
+    }
+
+    issue.comments.push({
+      createdAt: new Date().toISOString(),
+      id: nextId++,
+      message: value.message,
+      user: { id: actor },
+    });
+  } else {
+    issue.status = action === "open" ? 1 : 2;
+  }
+
   response.end(JSON.stringify(issue));
 }
 
@@ -496,7 +527,9 @@ async function write(
   }
 
   const canceled = /^\/api\/v1\/request\/(\d+)$/.exec(path);
-  const resolved = /^\/api\/v1\/issue\/(\d+)\/resolved$/.exec(path);
+  const issueAction = /^\/api\/v1\/issue\/(\d+)\/(resolved|open|comment)$/.exec(
+    path,
+  );
 
   if (request.method === "DELETE" && canceled) {
     cancelRequest(response, actor, Number(canceled[1]));
@@ -504,8 +537,14 @@ async function write(
     return;
   }
 
-  if (request.method === "POST" && resolved) {
-    resolveIssue(response, actor, Number(resolved[1]));
+  if (request.method === "POST" && issueAction?.[2]) {
+    await updateIssue(
+      request,
+      response,
+      actor,
+      Number(issueAction[1]),
+      issueAction[2],
+    );
 
     return;
   }

@@ -80,6 +80,14 @@ pub trait MaintenanceSource: Debug + Send + Sync {
     async fn episodes(&self, args: Episodes) -> Result<Value, ApiError>;
 
     async fn command(&self, command_id: u32) -> Result<Value, ApiError>;
+
+    async fn list_releases(&self, args: crate::releases::Listing) -> Result<Value, ApiError>;
+
+    async fn grab_release(&self, args: crate::releases::Grab) -> Result<Value, ApiError>;
+
+    async fn manual_import(&self, args: crate::releases::ManualImport) -> Result<Value, ApiError>;
+
+    async fn indexers(&self, no_cache: bool) -> Result<Value, ApiError>;
 }
 
 /// Native command IDs use positive signed 32-bit integers.

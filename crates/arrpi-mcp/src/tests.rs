@@ -45,10 +45,16 @@ impl CommandExecutor for Fake {
     async fn execute(
         &self,
         credential: &str,
-        _tool: ToolId,
+        tool: ToolId,
         _arguments: Value,
     ) -> Result<Value, ApiError> {
         allowed(credential)?;
+
+        if tool == ToolId::ManualImport {
+            return Ok(json!({"code":"unknown_outcome","ok":false,"complete":false,
+                "imported_count":0,"outcomes":[{"status":"not_verified"}],"automatic_retry":false}));
+        }
+
         Ok(json!({"account": if credential == FIRST {"first"} else {"second"}}))
     }
 
@@ -447,4 +453,30 @@ async fn bearer_scheme_is_case_insensitive_without_relaxing_token_whitespace() {
             StatusCode::UNAUTHORIZED
         );
     }
+}
+
+#[tokio::test]
+async fn unverified_import_is_a_tool_error_without_losing_per_file_evidence() {
+    let mut value = call();
+
+    value["params"]["name"] = json!("manual_import");
+    let response = router()
+        .oneshot(request(&value, "arrpi:8780", FIRST))
+        .await
+        .expect("MCP response");
+    let bytes = to_bytes(response.into_body(), 128 * 1024)
+        .await
+        .expect("bounded response");
+    let value: Value = serde_json::from_slice(&bytes).expect("SDK JSON");
+
+    assert_eq!(value["result"]["isError"], true);
+    assert_eq!(
+        value["result"]["structuredContent"]["code"],
+        "unknown_outcome"
+    );
+    assert_eq!(value["result"]["structuredContent"]["imported_count"], 0);
+    assert_eq!(
+        value["result"]["structuredContent"]["outcomes"][0]["status"],
+        "not_verified"
+    );
 }

@@ -1,4 +1,6 @@
 //! Actor isolation and real Seerr 3.5.0 contracts using local fake services only.
+mod issue_control;
+mod issue_fixture;
 mod profiles;
 mod versions;
 mod workflow;
@@ -19,6 +21,10 @@ use std::sync::{
 };
 #[derive(Debug)]
 struct Native {
+    phantom_issue: AtomicBool,
+    ghost_comment: AtomicBool,
+    receipts: tokio::sync::Mutex<std::collections::BTreeMap<u64, Value>>,
+    issues: tokio::sync::Mutex<std::collections::BTreeMap<u64, Value>>,
     permissions: AtomicU64,
     bad_profile_receipt: AtomicBool,
     quality_profiles: tokio::sync::Mutex<Value>,
@@ -85,6 +91,10 @@ async fn reply(State(state): State<Arc<Native>>, request: Request) -> Response {
         return response;
     }
 
+    if let Some(response) = issue_fixture::reply(&state, &path, &method, id, &body).await {
+        return response;
+    }
+
     let result = match path.as_str() {
         "/api/v1/auth/me" => {
             json!({"id":id,"plexId":if state.wrong_identity.load(Ordering::Relaxed){999}else{id+100},"permissions":state.permissions.load(Ordering::Relaxed),"email":"never-return@example.test"})
@@ -109,28 +119,33 @@ async fn reply(State(state): State<Arc<Native>>, request: Request) -> Response {
         }
 
         "/api/v1/request" if method == axum::http::Method::POST => {
-            return profiles::request(&state, id, &body);
+            let response = profiles::request(&state, id, &body);
+
+            if response.status().is_success() {
+                let (parts, body) = response.into_parts();
+                let bytes = axum::body::to_bytes(body, 65536)
+                    .await
+                    .expect("fixture response");
+                let row: Value = serde_json::from_slice(&bytes).expect("fixture JSON");
+
+                state.receipts.lock().await.insert(id, row);
+
+                return Response::from_parts(parts, Body::from(bytes));
+            }
+
+            return response;
         }
 
-        "/api/v1/request/7" => receipt(id, &json!({"mediaType":"movie","is4k":false})),
+        "/api/v1/request/7" => state
+            .receipts
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| receipt(id, &json!({"mediaType":"movie","is4k":false}))),
 
         "/api/v1/request" => {
             json!({"pageInfo":{"page":1,"pages":1,"results":1},"results":[receipt(id,&json!({"mediaType":"movie","is4k":false}))]})
-        }
-
-        "/api/v1/issue" if method == axum::http::Method::POST => {
-            assert_eq!(body["mediaId"], 900);
-            json!({"id":8,"createdBy":{"id":id},"status":1,"issueType":body["issueType"],"media":{"tmdbId":42}})
-        }
-
-        "/api/v1/issue/8" | "/api/v1/issue/8/resolved" => {
-            json!({"id":8,"createdBy":{"id":id},"status":if method==axum::http::Method::POST {2} else {1},"issueType":4})
-        }
-
-        "/api/v1/issue/99" => json!({"id":99,"createdBy":{"id":999},"status":1,"issueType":4}),
-
-        "/api/v1/issue" => {
-            json!({"pageInfo":{"page":1,"pages":1,"results":1},"results":[{"id":99,"createdBy":{"id":999},"media":{"tmdbId":9},"status":1}]})
         }
 
         _ => {
@@ -174,6 +189,10 @@ async fn setup_options(
     limits: arrpi_core::policy::Limits,
 ) -> (Server, Server, Arc<Native>) {
     let state = Arc::new(Native {
+        phantom_issue: AtomicBool::new(false),
+        ghost_comment: AtomicBool::new(false),
+        receipts: tokio::sync::Mutex::new(std::collections::BTreeMap::new()),
+        issues: tokio::sync::Mutex::new(std::collections::BTreeMap::new()),
         bad_profile_receipt: AtomicBool::new(false),
         quality_profiles: tokio::sync::Mutex::new(json!([
             {"id":1,"name":"English required","items":[{"allowed":true,"quality":{"resolution":1080}}]},
@@ -368,7 +387,7 @@ async fn partial_seasons_issue_ids_and_unknown_outcome_never_retry() {
         .expect("issues");
     let issues: Value = serde_json::from_str(&issues).expect("issue projection");
 
-    assert_eq!(issues["items"], json!([]));
+    assert_eq!(issues["items"][0]["issue_id"], 8);
     state.outcome.store(true, Ordering::Relaxed);
     assert_eq!(
         call(&api, CLIENT_KEY, "request_movie", json!({"tmdb_id":42}))
@@ -593,14 +612,27 @@ async fn fresh_availability_batches_and_owned_issue_closing() {
         value["items"][1]["result"]["season_availability"][0]["available"],
         true
     );
-    let value: Value =
-        response_json(call(&api, CLIENT_KEY, "close_issue", json!({"issue_id":8})).await).await;
+    let value: Value = response_json(
+        call(
+            &api,
+            CLIENT_KEY,
+            "close_issue",
+            json!({"issue_id":8,"reason":"fixed"}),
+        )
+        .await,
+    )
+    .await;
 
     assert_eq!(value["status_name"], "resolved");
     assert_eq!(
-        call(&api, CLIENT_KEY, "close_issue", json!({"issue_id":99}))
-            .await
-            .status(),
+        call(
+            &api,
+            CLIENT_KEY,
+            "close_issue",
+            json!({"issue_id":99,"reason":"fixed"})
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert!(

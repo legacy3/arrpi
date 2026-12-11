@@ -100,7 +100,8 @@ pub(super) fn events(
 
 fn outcome(value: &Value) -> String {
     value
-        .get("status_name")
+        .get("code")
+        .or_else(|| value.get("status_name"))
         .or_else(|| value.get("status"))
         .and_then(Value::as_str)
         .unwrap_or("ok")

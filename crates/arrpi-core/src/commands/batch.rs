@@ -152,6 +152,9 @@ pub(super) async fn issues(
         commands.policy.limits.max_batch_items,
     )?;
 
+    let reason = args.reason;
+    let message = &args.message;
+
     ordered(
         commands.clock,
         args.issue_ids,
@@ -175,7 +178,14 @@ pub(super) async fn issues(
             source
                 .issues()
                 .ok_or(ApiError::FORBIDDEN)?
-                .close(binding, id)
+                .close(
+                    binding,
+                    crate::issues::Close {
+                        issue_id: id,
+                        reason,
+                        message: message.clone(),
+                    },
+                )
                 .await
         },
     )

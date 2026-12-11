@@ -19,6 +19,7 @@ use tokio::sync::Mutex;
 #[derive(Debug, Default)]
 pub(super) struct NativeState {
     pub(super) reads: AtomicUsize,
+    pub(super) command_reads: AtomicUsize,
     pub(super) writes: Mutex<Vec<Value>>,
     pub(super) post_status: AtomicU16,
     pub(super) uhd: bool,
@@ -47,6 +48,7 @@ async fn native(
         let command: Value = serde_json::from_slice(&bytes).expect("JSON command");
 
         state.writes.lock().await.push(command.clone());
+        state.command_reads.store(0, Ordering::Relaxed);
         let code = state.post_status.load(Ordering::Relaxed);
 
         return (
@@ -82,7 +84,16 @@ async fn native(
         }
 
         "/api/v3/command/77" => {
-            json!({"id":77,"name":"RefreshSeries","status":"completed","body":{"path":"/private/media"},"message":"private detail"})
+            let command = state
+                .writes
+                .lock()
+                .await
+                .last()
+                .cloned()
+                .unwrap_or(json!({"name":"RefreshSeries"}));
+            let read = state.command_reads.fetch_add(1, Ordering::Relaxed);
+
+            json!({"id":77,"name":command["name"],"status":if read==0 && !state.writes.lock().await.is_empty(){"queued"}else{"completed"},"body":if state.ignore_scope {json!({})}else{command},"message":"private detail"})
         }
 
         "/api/v3/command/78" => json!({"id":78,"name":"DeleteMovie","status":"completed"}),

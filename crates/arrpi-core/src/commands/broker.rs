@@ -103,11 +103,17 @@ impl Commands {
             }
 
             ToolId::CancelRequest
+            | ToolId::ListReleases
+            | ToolId::GrabRelease
+            | ToolId::ManualImport
+            | ToolId::ListIndexers
             | ToolId::DownloadLink
             | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes
             | ToolId::MediaCommandStatus
+            | ToolId::CommentIssue
+            | ToolId::ReopenIssue
             | ToolId::CloseIssue
             | ToolId::CloseIssuesBatch
             | ToolId::ListMovies
@@ -154,11 +160,27 @@ impl Commands {
                     .await
             }
 
+            ToolId::CommentIssue => {
+                source
+                    .issues()
+                    .ok_or(ApiError::FORBIDDEN)?
+                    .comment(binding, args::decode(input)?)
+                    .await
+            }
+
+            ToolId::ReopenIssue => {
+                source
+                    .issues()
+                    .ok_or(ApiError::FORBIDDEN)?
+                    .reopen(binding, args::decode::<args::IssueId>(input)?.issue_id)
+                    .await
+            }
+
             ToolId::CloseIssue => {
                 source
                     .issues()
                     .ok_or(ApiError::FORBIDDEN)?
-                    .close(binding, args::decode::<args::IssueId>(input)?.issue_id)
+                    .close(binding, args::decode(input)?)
                     .await
             }
 
@@ -171,6 +193,10 @@ impl Commands {
             }
 
             ToolId::ListIssues
+            | ToolId::ListReleases
+            | ToolId::GrabRelease
+            | ToolId::ManualImport
+            | ToolId::ListIndexers
             | ToolId::DownloadLink
             | ToolId::RefreshMedia
             | ToolId::SearchReleases

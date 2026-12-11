@@ -630,7 +630,7 @@ export interface components {
       revision: number;
       settings: components["schemas"]["SettingsDocument"];
     };
-    /** @description A read-only native source with an optional Seerr service mapping. */
+    /** @description A native source with scoped reads/maintenance and an optional Seerr service mapping. */
     Source: {
       api_key: components["schemas"]["Credential"];
       kind: components["schemas"]["SourceKind"];

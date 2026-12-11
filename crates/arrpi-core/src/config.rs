@@ -122,7 +122,7 @@ pub struct CachePolicy {
     pub connection_lifetime_seconds: u64,
 }
 
-/// A read-only native source with an optional Seerr service mapping.
+/// A native source with scoped reads/maintenance and an optional Seerr service mapping.
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -551,7 +551,11 @@ impl SourceKind {
         if matches!(self, Self::Sonarr | Self::Radarr)
             && matches!(
                 endpoint,
-                "library-refresh" | "library-search" | "library-download"
+                "library-refresh"
+                    | "library-search"
+                    | "library-download"
+                    | "release-grab"
+                    | "library-import"
             )
         {
             return true;

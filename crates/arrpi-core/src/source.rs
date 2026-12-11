@@ -429,7 +429,16 @@ pub trait IssueSource: Debug + Send + Sync {
 
     async fn report(&self, binding: &Binding, args: Issue) -> Result<Value, ApiError>;
 
-    async fn close(&self, binding: &Binding, issue_id: u64) -> Result<Value, ApiError>;
+    async fn close(&self, binding: &Binding, args: crate::issues::Close)
+    -> Result<Value, ApiError>;
+
+    async fn comment(
+        &self,
+        binding: &Binding,
+        args: crate::issues::Comment,
+    ) -> Result<Value, ApiError>;
+
+    async fn reopen(&self, binding: &Binding, issue_id: u64) -> Result<Value, ApiError>;
 }
 
 /// Owned source reference for concurrent jobs without exposing reference counting.

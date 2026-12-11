@@ -134,6 +134,8 @@ impl Backend {
             return Ok(result);
         }
 
+        let receipt = self.read_created(binding, "request", &receipt).await?;
+
         let mut result = model::receipt(&receipt, binding.id).map_err(|error| {
             tracing::debug!(
                 event = "command_failure",
@@ -168,6 +170,10 @@ impl Backend {
                 .filter(|n| !accepted.contains(n))
                 .collect::<Vec<_>>()
         );
+        result["source"] = json!("seerr");
+        result["complete"] = json!(true);
+        result["no_cache"] = json!(true);
+        result["freshness"] = receipt.freshness.public(true);
         Ok(result)
     }
 
@@ -211,8 +217,18 @@ impl Backend {
 
         self.call(binding, Method::DELETE, &format!("request/{id}"), &[], None)
             .await?;
+
+        match self
+            .call(binding, Method::GET, &format!("request/{id}"), &[], None)
+            .await
+        {
+            Err(error) if error == ApiError::NOT_FOUND => {}
+            _ => return Err(ApiError::UNKNOWN_OUTCOME),
+        }
+
         Ok(
-            json!({"request_id":id,"status":"cancelled","tmdb_id":value["tmdb_id"],"media_type":value["media_type"]}),
+            json!({"request_id":id,"status":"cancelled","tmdb_id":value["tmdb_id"],"media_type":value["media_type"],
+            "source":"seerr","complete":true,"no_cache":true,"freshness":{"cache":"not_cached","bypass_requested":true}}),
         )
     }
 }

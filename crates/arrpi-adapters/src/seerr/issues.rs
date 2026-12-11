@@ -1,4 +1,6 @@
 //! Actor-owned issue summaries and safe Seerr internal-media-ID resolution.
+mod actions;
+
 use super::{Backend, model};
 use arrpi_core::{arguments as args, error::ApiError, policy::Binding};
 use reqwest::Method;
@@ -42,52 +44,8 @@ impl Backend {
         let has_more = !rows.is_empty() && u64::try_from(next).unwrap_or(u64::MAX) < total;
 
         Ok(
-            json!({"items":items,"offset":page.offset,"scanned":rows.len(),"has_more":has_more,"next_offset":has_more.then_some(next),"freshness":model::freshness(&value,page.no_cache)}),
+            json!({"source":"seerr","complete":true,"no_cache":page.no_cache,"items":items,"offset":page.offset,"scanned":rows.len(),"has_more":has_more,"next_offset":has_more.then_some(next),"freshness":model::freshness(&value,page.no_cache)}),
         )
-    }
-
-    pub(crate) async fn close_issue(&self, binding: &Binding, id: u64) -> Result<Value, ApiError> {
-        args::positive(id)?;
-        let value = self
-            .call(binding, Method::GET, &format!("issue/{id}"), &[], None)
-            .await?;
-        let result = issue(&value, binding.id)?;
-
-        if value["status"] == 2 {
-            return Ok(result);
-        }
-
-        if !self
-            .verified_actor(binding)
-            .await?
-            .rights
-            .contains(super::ActorRights::REPORT_ISSUES)
-        {
-            return Err(ApiError::FORBIDDEN);
-        }
-
-        let _permit = self.write_slot().await?;
-
-        self.authorize_issue(binding).await?;
-        let value = self
-            .call(
-                binding,
-                Method::POST,
-                &format!("issue/{id}/resolved"),
-                &[],
-                None,
-            )
-            .await?;
-        let result = issue(&value, binding.id).map_err(|error| {
-            tracing::debug!(event="issue_readback",category=%error);
-            ApiError::UNKNOWN_OUTCOME
-        })?;
-
-        if result["issue_id"] != id || result["status"] != 2 {
-            return Err(ApiError::UNKNOWN_OUTCOME);
-        }
-
-        Ok(result)
     }
 
     pub(crate) async fn report_issue(
@@ -170,7 +128,17 @@ impl Backend {
             .call(binding, Method::POST, "issue", &[], Some(body))
             .await?;
 
-        let mut result = issue(&value, binding.id).map_err(|error| {
+        let saved = self.read_created(binding, "issue", &value).await?;
+
+        if saved["issueType"] != args.category.number()
+            || saved.pointer("/media/id").and_then(Value::as_u64) != Some(id)
+            || args.season.is_some_and(|n| saved["problemSeason"] != n)
+            || args.episode.is_some_and(|n| saved["problemEpisode"] != n)
+        {
+            return Err(ApiError::UNKNOWN_OUTCOME);
+        }
+
+        let mut result = issue(&saved, binding.id).map_err(|error| {
             tracing::debug!(
                 event = "command_failure",
                 category = std::any::type_name_of_val(&error)
@@ -179,6 +147,10 @@ impl Backend {
         })?;
 
         model::with_media(&mut result, &metadata);
+        result["source"] = json!("seerr");
+        result["complete"] = json!(true);
+        result["no_cache"] = json!(true);
+        result["freshness"] = saved.freshness.public(true);
         Ok(result)
     }
 }
@@ -187,7 +159,35 @@ fn issue(value: &Value, actor: u64) -> Result<Value, ApiError> {
         return Err(ApiError::FORBIDDEN);
     }
 
-    Ok(
-        json!({"issue_id":model::id(value,"id")?,"status":value.get("status"),"status_name":if value["status"]==2 {"resolved"} else {"open"},"category":value.get("issueType"),"tmdb_id":value.pointer("/media/tmdbId"),"media_type":value.pointer("/media/mediaType"),"season":value.get("problemSeason"),"episode":value.get("problemEpisode")}),
-    )
+    let status = value["status"]
+        .as_u64()
+        .filter(|n| matches!(n, 1 | 2))
+        .ok_or(ApiError::INVALID_RESPONSE)?;
+    let comments = value.get("comments").and_then(Value::as_array).map_or_else(Vec::new, |rows| {
+        rows.iter().map(|row| json!({"id":row["id"],"message":row["message"],"created_at":row["createdAt"],"user_id":row.pointer("/user/id")})).collect::<Vec<_>>()
+    });
+    let reason = value
+        .get("comments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row.pointer("/user/id").and_then(Value::as_u64) == Some(actor))
+        .filter_map(|row| {
+            let message = row["message"].as_str()?;
+            let name = message.strip_prefix("[arrpi-close:")?.split_once(']')?.0;
+
+            ["fixed", "duplicate", "wontfix", "external"]
+                .contains(&name)
+                .then_some((row["id"].as_u64()?, name))
+        })
+        .max_by_key(|(id, _)| *id)
+        .map(|(_, reason)| reason);
+
+    Ok(json!({"issue_id":model::id(value,"id")?,"status":status,
+        "status_name":if status==2 {"resolved"} else {"open"},"closed":status==2,
+        "close_reason":if status==2 {reason} else {None},
+        "fixed":if status==2 {reason.map(|r| r=="fixed")}else{None},
+        "native_status_semantics":"Seerr stores every closure as resolved; resolved alone does not establish a fix.",
+        "comments":comments,"category":value.get("issueType"),"tmdb_id":value.pointer("/media/tmdbId"),
+        "media_type":value.pointer("/media/mediaType"),"season":value.get("problemSeason"),"episode":value.get("problemEpisode")}))
 }

@@ -263,16 +263,54 @@ test("fictional season requests and owned issues stay consistent across tools", 
     const issueId = reported.data.issue_id;
     const denied = await tool(request, origin, otherKey, "close_issue", {
       issue_id: issueId,
+      reason: "external",
     });
 
     expect(denied.response.status()).toBe(403);
+    const missingReason = await tool(
+      request,
+      origin,
+      accountKey,
+      "close_issue",
+      {
+        issue_id: issueId,
+      },
+    );
+
+    expect(missingReason.response.status()).toBe(400);
+    const comment = await tool(request, origin, accountKey, "comment_issue", {
+      issue_id: issueId,
+      message: "Checking the fictional source; no fix has been verified.",
+    });
+
+    expect(comment.response.ok()).toBe(true);
+    expect(comment.data.comment_id).toEqual(expect.any(Number));
+    const beforeClose = await tool(request, origin, accountKey, "list_issues", {
+      limit: 100,
+      no_cache: true,
+    });
+
+    expect(beforeClose.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          comments: expect.arrayContaining([
+            expect.objectContaining({ id: comment.data.comment_id }),
+          ]),
+          issue_id: issueId,
+          status_name: "open",
+        }),
+      ]),
+    );
     const closed = await tool(request, origin, accountKey, "close_issue", {
       issue_id: issueId,
+      reason: "external",
     });
 
     expect(closed.response.ok()).toBe(true);
     expect(closed.data).toMatchObject({
+      fixed: false,
       issue_id: issueId,
+      reason: "external",
       status: 2,
       status_name: "resolved",
     });
@@ -306,6 +344,16 @@ test("fictional season requests and owned issues stay consistent across tools", 
     }
 
     expect(found).toBe(true);
+    const reopened = await tool(request, origin, accountKey, "reopen_issue", {
+      issue_id: issueId,
+    });
+
+    expect(reopened.response.ok()).toBe(true);
+    expect(reopened.data).toMatchObject({
+      closed: false,
+      issue_id: issueId,
+      status_name: "open",
+    });
     const links = await tool(
       request,
       origin,

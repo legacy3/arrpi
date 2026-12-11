@@ -1755,7 +1755,7 @@
       },
       "Source": {
         "additionalProperties": false,
-        "description": "A read-only native source with an optional Seerr service mapping.",
+        "description": "A native source with scoped reads/maintenance and an optional Seerr service mapping.",
         "properties": {
           "api_key": {
             "$ref": "#/components/schemas/Credential"
@@ -2280,7 +2280,7 @@
   },
   "info": {
     "title": "ArrPi public API",
-    "version": "0.1.12"
+    "version": "0.1.13"
   },
   "openapi": "3.1.0",
   "paths": {}

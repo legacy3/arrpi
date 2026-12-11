@@ -1,10 +1,8 @@
 //! Fixed native command endpoint, bounded pre-dispatch admission and safe receipts.
 
 use super::super::Native;
-use crate::http::{self, Intent};
+use crate::http;
 use arrpi_core::{arguments::MediaType, error::ApiError};
-use reqwest::header::{self, HeaderValue};
-use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 
 impl Native {
@@ -35,50 +33,29 @@ impl Native {
         Ok(())
     }
 
+    pub(super) async fn command_value(&self, id: u32) -> Result<Value, ApiError> {
+        let bytes = self.fetch(&format!("command/{id}"), "").await?;
+        let value: Value = serde_json::from_slice(&bytes)?;
+
+        if value["id"] != id {
+            return Err(ApiError::INVALID_RESPONSE);
+        }
+
+        Ok(value)
+    }
+
     pub(super) async fn submit_command(&self, body: Value) -> Result<Value, ApiError> {
         let expected = body["name"].as_str().ok_or(ApiError::INTERNAL)?;
-        let _slot = tokio::time::timeout(self.queue_timeout, self.writes.acquire())
+        let posted = self.post("command", &body).await?;
+        let id = posted["id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| *id > 0)
+            .ok_or(ApiError::UNKNOWN_OUTCOME)?;
+        let value = self
+            .command_value(id)
             .await
-            .map_err(|error| http::redacted_error(&error, ApiError::QUEUE_TIMEOUT))?
-            .map_err(|error| http::redacted_error(&error, ApiError::UNAVAILABLE))?;
-        let _upstream = tokio::time::timeout(self.queue_timeout, self.upstream.acquire())
-            .await
-            .map_err(|error| http::redacted_error(&error, ApiError::QUEUE_TIMEOUT))?
-            .map_err(|error| http::redacted_error(&error, ApiError::UNAVAILABLE))?;
-        let limit = self.limit.min(128 * 1024);
-        let reserved = self.budget.reserve(limit).await?;
-        let url = self
-            .base
-            .join("api/v3/command")
-            .map_err(|error| http::redacted_error(&error, ApiError::BAD_QUERY))?;
-        let mut key = HeaderValue::from_str(self.key.expose_secret())
-            .map_err(|error| http::redacted_error(&error, ApiError::REJECTED))?;
-
-        key.set_sensitive(true);
-        let response = self
-            .http
-            .client()
-            .post(url)
-            .header("X-Api-Key", key)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCEPT, "application/json")
-            .body(serde_json::to_vec(&body)?)
-            .send()
-            .await
-            .map_err(|error| Intent::Write.failure(http::transport_error(&error)))?;
-        let status = response.status();
-
-        if status.is_client_error() {
-            return Err(ApiError::upstream_read(status.as_u16()));
-        }
-
-        if !status.is_success() {
-            return Err(ApiError::UNKNOWN_OUTCOME);
-        }
-
-        let bytes = http::collect(response, limit, Intent::Write, Some(reserved)).await?;
-        let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| http::redacted_error(&error, ApiError::UNKNOWN_OUTCOME))?;
+            .map_err(|error| crate::http::redacted_error(&error, ApiError::unknown_command(id)))?;
 
         if !value["name"]
             .as_str()
@@ -95,9 +72,13 @@ impl Native {
             "episodeIds",
             "seasonNumber",
             "monitored",
+            "files",
+            "importMode",
         ] {
             if let Some(scope) = body.get(key)
-                && value["body"].get(key) != Some(scope)
+                && !value["body"]
+                    .get(key)
+                    .is_some_and(|actual| scope_matches(scope, actual))
             {
                 return Err(ApiError::UNKNOWN_OUTCOME);
             }
@@ -112,7 +93,14 @@ impl Native {
             receipt["episode_ids"] = ids.clone();
         }
 
-        Ok(receipt)
+        if value["status"] == "completed" && expected.ends_with("Search") {
+            return self
+                .search_outcome(&value, receipt)
+                .await
+                .map_err(|error| http::redacted_error(&error, ApiError::unknown_command(id)));
+        }
+
+        Ok(super::releases::fresh(&self.descriptor.name, receipt, true))
     }
 }
 
@@ -132,6 +120,7 @@ pub(super) fn project(source: &str, value: &Value) -> Result<Value, ApiError> {
         "SeasonSearch",
         "EpisodeSearch",
         "MissingEpisodeSearch",
+        "ManualImport",
     ]
     .iter()
     .any(|known| name.eq_ignore_ascii_case(known))
@@ -157,4 +146,40 @@ pub(super) fn project(source: &str, value: &Value) -> Result<Value, ApiError> {
         json!({"source":source,"command_id":id,"command":name,"status":status,
         "finished":!matches!(status,"queued"|"started"),"successful":match status {"completed"=>Some(true),"queued"|"started"=>None,_=>Some(false)}}),
     )
+}
+
+fn scope_matches(expected: &Value, actual: &Value) -> bool {
+    let mut pending = Vec::with_capacity(8);
+
+    pending.push((expected, actual));
+
+    while let Some((expected, actual)) = pending.pop() {
+        match (expected, actual) {
+            (Value::Object(a), Value::Object(b)) => {
+                for (key, value) in a {
+                    let Some(other) = b.get(key) else {
+                        return false;
+                    };
+
+                    pending.push((value, other));
+                }
+            }
+
+            (Value::Array(a), Value::Array(b)) => {
+                if a.len() != b.len() {
+                    return false;
+                }
+
+                pending.extend(a.iter().zip(b));
+            }
+
+            _ => {
+                if expected != actual {
+                    return false;
+                }
+            }
+        }
+    }
+
+    true
 }

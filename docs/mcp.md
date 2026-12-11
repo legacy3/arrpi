@@ -36,17 +36,17 @@ always fresh and never share the native source cache.
 
 Only permitted tools are advertised.
 
-| Workflow             | Tools                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| File downloads       | `download_link` (operator grant; requires an explicit delivery proxy)                                                           |
-| Installed library    | `list_movies`, `list_series`, `search_library`                                                                                  |
-| Catalog and details  | `search_media`, `media_details`, `media_details_batch`                                                                          |
-| Requests             | `my_requests`, `request_status`, `request_profiles`, `request_movie`, `request_series`, `request_media_batch`, `cancel_request` |
-| Issues               | `list_issues`, `report_issue`, `close_issue`, `close_issues_batch`                                                              |
-| Quota and health     | `my_quota`, `service_status`                                                                                                    |
-| Operational counters | `queue_summary`, `library_summary`, `monitoring_status`                                                                         |
-| Calendar             | `upcoming_releases`                                                                                                             |
-| Library maintenance  | `refresh_media`, `series_episodes`, `search_releases`, `media_command_status`                                                   |
+| Workflow             | Tools                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| File downloads       | `download_link` (operator grant; requires an explicit delivery proxy)                                                                            |
+| Installed library    | `list_movies`, `list_series`, `search_library`                                                                                                   |
+| Catalog and details  | `search_media`, `media_details`, `media_details_batch`                                                                                           |
+| Requests             | `my_requests`, `request_status`, `request_profiles`, `request_movie`, `request_series`, `request_media_batch`, `cancel_request`                  |
+| Issues               | `list_issues`, `report_issue`, `comment_issue`, `reopen_issue`, `close_issue`, `close_issues_batch`                                              |
+| Quota and health     | `my_quota`, `service_status`                                                                                                                     |
+| Operational counters | `queue_summary`, `library_summary`, `monitoring_status`                                                                                          |
+| Calendar             | `upcoming_releases`                                                                                                                              |
+| Library maintenance  | `refresh_media`, `series_episodes`, `search_releases`, `media_command_status`, `list_releases`, `list_indexers`, `grab_release`, `manual_import` |
 
 Library pages contain at most the configured page limit (default 100) and report totals, completeness and source freshness. Catalog results contain TMDB IDs and public links; native paths and user objects are omitted.
 
@@ -68,7 +68,54 @@ Episode pages use the configured page limit. Individual episode searches—inclu
 
 Maintenance writes support stable Sonarr 4 and Radarr 3–6, including compatible patch/minor updates. ArrPi checks the native version before dispatch and verifies that the decoded command receipt retained its requested scope. Unsupported versions leave reads available and reject mutations. There is no older-version fallback that could turn an ignored scoping field into a library-wide refresh.
 
-`refresh_media` and `search_releases` return asynchronous native command receipts. `media_command_status` reads current command state without exposing native messages, paths or command bodies. `completed` means the command finished, not that a suitable release was found, downloaded or imported; inspect episode availability and the queue afterward. Native command records can expire. Do not poll continuously or retry an `unknown_outcome` automatically: inspect current commands/queue/media first. Use `no_cache:true` on library reads after a refresh; episode and command-status reads are always fresh.
+`refresh_media` and `search_releases` return asynchronous native command receipts, verified by a separate command read. `media_command_status` distinguishes native command completion (`command_successful`) from an observed download (`successful`, `grabbed`, `download_ids`). A completed search with no observed grabs returns `no_releases`, `all_rejected` or `no_grabs_observed`, with a fresh release/rejection summary. Grab counts come from native history for the selected media within the command's time window; concurrent searches may share attribution. Refresh completion alone does not establish a download or import.
+
+Native command records can expire. Do not poll continuously or retry an `unknown_outcome` automatically: inspect current commands/queue/media first. Use `no_cache:true` on library reads after a refresh; episode, release and command-status reads are always fresh.
+
+## Inspect releases and import files
+
+`source` is the configured Sonarr/Radarr connection name. `item_id` and `episode_ids` are native library IDs, not TMDB IDs. Grant `source:library-view` for `list_releases` and `list_indexers`; neither tool grabs or changes the queue.
+
+```json
+{
+  "source": "sonarr",
+  "item_id": 30,
+  "episode_ids": [2865],
+  "limit": 100,
+  "no_cache": true
+}
+```
+
+`list_releases` returns accepted **and rejected** native decisions, including actual rejection strings, release identity, quality, languages, protocol, size, age, seed/leech counts, safe information links and mapped episode IDs. `summary` counts all decisions before pagination and groups rejection reasons. Follow `next_offset`; each page performs a fresh search, so indexer results may change between pages. `min_seeders` annotates `meets_min_seeders` without hiding decisions. Use `season` instead of `episode_ids`, or omit both to search each season. Whole-series searches fan out to bounded season queries because Sonarr's bare series release endpoint falls back to RSS. Repeated decisions across episode/season queries are retained. The configured batch limit bounds these queries.
+
+`list_indexers` exposes names and search/RSS flags, never connection credentials. `enableSearch` means interactive search; `enableAutomaticSearch` is reported separately.
+
+`grab_release` requires `source:release-grab`. Pass the same media scope plus `guid` and `indexer_id` from a listing. Without `confirm:true`, it returns a fresh dry-run and sends no POST. Confirmed grabs refetch the native candidate, refuse 4K/unknown qualities and 4K-enabled profiles, and submit once. Success requires a new matching download in the fresh Arr queue, optionally correlated through native grab history. A 2xx without queue evidence is `unknown_outcome`, never automatic success or a write retry. A release already queued returns `grabbed:false`.
+
+`manual_import` requires `source:library-import`, including scans, because it exposes native file paths. Scan a folder visible **inside the Arr container**:
+
+```json
+{
+  "source": "sonarr",
+  "item_id": 30,
+  "action": "scan",
+  "folder": "/data/downloads/complete/season-pack"
+}
+```
+
+Each candidate includes parsed item/episode IDs, quality, native rejections, eligibility and a `file` object. Copy the exact eligible `file` objects into `files`, retain the same source/item/folder, and set `action:"import"`. This is a dry-run until `confirm:true`. Signed scan receipts expire after 15 minutes; import rechecks the native scan and rejects altered files, foreign episode IDs, unsafe paths and 4K. Rescan if metadata changes or the receipt expires.
+
+Confirmed imports use only the native `ManualImport` command with `importMode:"copy"`; ArrPi never moves or deletes source files. Polling is bounded by the configured batch timeout. Each imported file needs matching native import history and installed-file identity/size, not just a completed command. Results include `imported_count` and per-file outcomes; unverified files produce `complete:false`, `unknown_outcome`. Timeouts retain the actual command ID for `media_command_status`. No write is retried automatically.
+
+These operations bypass the ordinary request workflow only through their explicit source grants. Existing clients gain no new grants automatically. All results identify their source and freshness; interactive search, scan and write verification bypass caches.
+
+## Issue updates and closing reasons
+
+`comment_issue` adds an update to an owned issue without closing it. The result contains the comment ID and timestamp observed in a fresh issue read; `list_issues` includes these persisted comments. `reopen_issue` accepts only an owned, currently resolved issue. Seerr's supported reopen endpoint is `POST /api/v1/issue/{id}/open`.
+
+`close_issue` and `close_issues_batch` require `reason`: `fixed`, `duplicate`, `wontfix` or `external`. An optional `message` explains the decision. ArrPi first persists and verifies a closing comment prefixed `[arrpi-close:<reason>]`, then resolves the issue and verifies its status. A resolved issue without that reason cannot be claimed as a successful close for a new reason.
+
+Seerr only stores open/resolved, so its UI still displays every closure as resolved. ArrPi explicitly reports this limitation and exposes the stored `close_reason`; `fixed:true` requires a persisted `fixed` reason. Use comments for progress updates and pings. All issue mutations require the bound creator account, `issues:create` and fresh native permissions. Reported issues and comments must exist in a separate read before ArrPi returns their IDs.
 
 ## Requests and profiles
 

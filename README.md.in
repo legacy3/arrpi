@@ -9,7 +9,7 @@ ArrPi connects your media services through a cached API, CLI and MCP server, wit
 
 - **Dashboards:** library, queue and monitoring summaries, with per-source freshness and failures. Give each client a scoped key instead of sharing your apps’ API keys.
 - **Calendar:** movie releases and TV episodes together, with search, filters and personal RSS/iCalendar feeds.
-- **AI assistants:** search, recommendations, requests, issues and batch tools through MCP. Refresh installed media or search for missing episodes without adding it again. Requests act as each account's Seerr user.
+- **AI assistants:** search, recommendations, requests, issues and batch tools through MCP. Refresh installed media, inspect rejected releases or search for missing episodes. Confirm specific grabs and copy-only imports with separate grants. Requests and issue updates act as each account's Seerr user.
 - **Scripts:** a JSON CLI for automation and agents.
 
 ## Screenshots

@@ -89,7 +89,11 @@ impl Commands {
 
     pub(super) fn locally_permitted(&self, principal: &Principal, tool: ToolId) -> bool {
         match tool {
-            ToolId::DownloadLink
+            ToolId::ListReleases
+            | ToolId::GrabRelease
+            | ToolId::ManualImport
+            | ToolId::ListIndexers
+            | ToolId::DownloadLink
             | ToolId::RefreshMedia
             | ToolId::SearchReleases
             | ToolId::SeriesEpisodes
@@ -172,7 +176,11 @@ impl Commands {
 
             ToolId::ListIssues => broker.issues().is_some() && principal.allows("issues", "view"),
 
-            ToolId::ReportIssue | ToolId::CloseIssue | ToolId::CloseIssuesBatch => {
+            ToolId::CommentIssue
+            | ToolId::ReopenIssue
+            | ToolId::ReportIssue
+            | ToolId::CloseIssue
+            | ToolId::CloseIssuesBatch => {
                 broker.issues().is_some() && principal.allows("issues", "create")
             }
 
@@ -202,9 +210,11 @@ fn actor_permitted(actor: Option<Actor>, tool: ToolId) -> bool {
 
         ToolId::ListIssues => ActorRights::VIEW_ISSUES,
 
-        ToolId::ReportIssue | ToolId::CloseIssue | ToolId::CloseIssuesBatch => {
-            ActorRights::REPORT_ISSUES
-        }
+        ToolId::CommentIssue
+        | ToolId::ReopenIssue
+        | ToolId::ReportIssue
+        | ToolId::CloseIssue
+        | ToolId::CloseIssuesBatch => ActorRights::REPORT_ISSUES,
 
         _ => return true,
     };

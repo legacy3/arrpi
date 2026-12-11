@@ -139,12 +139,18 @@ impl Native {
         })?;
 
         key.set_sensitive(true);
-        let response = self
+        let request = self
             .http
             .client()
             .get(url)
             .header("X-Api-Key", key)
-            .header(header::ACCEPT, "application/json")
+            .header(header::ACCEPT, "application/json");
+        let request = if endpoint == "release" {
+            request.timeout(self.command_timeout)
+        } else {
+            request
+        };
+        let response = request
             .send()
             .await
             .map_err(|error| http::transport_error(&error))?;

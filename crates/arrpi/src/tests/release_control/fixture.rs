@@ -31,6 +31,8 @@ pub(super) struct Native {
     pub ghost_import: AtomicBool,
     pub uhd_profile: AtomicBool,
     pub pending_import: AtomicBool,
+    pub slow_release_read: AtomicBool,
+    pub slow_release_reply: AtomicBool,
 }
 
 pub(super) fn quality(resolution: u32) -> Value {
@@ -196,6 +198,11 @@ async fn native(State(state): State<Arc<Native>>, request: Request) -> (StatusCo
 
         state.posts.lock().await.push((path.clone(), body.clone()));
         let status = mutate(&state, &path, &body).await;
+
+        if path.ends_with("release") && state.slow_release_reply.load(Ordering::Relaxed) {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        }
+
         let value = if path.ends_with("command") {
             json!({"id":77,"name":body["name"]})
         } else {
@@ -230,6 +237,10 @@ async fn native(State(state): State<Arc<Native>>, request: Request) -> (StatusCo
             StatusCode::OK,
             Json(json!({"records":rows,"totalRecords":rows.len()})),
         );
+    }
+
+    if path.ends_with("release") && state.slow_release_read.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     }
 
     if let Some(mut value) = read(&state, &path).await {

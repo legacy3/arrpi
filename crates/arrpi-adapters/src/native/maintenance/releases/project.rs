@@ -1,6 +1,6 @@
 //! Safe release projections exclude download URLs, credentials and provider fields.
 use super::super::episodes::Episode;
-use arrpi_core::error::ApiError;
+use arrpi_core::{arguments::MediaType, error::ApiError, releases::Scope};
 use serde_json::{Value, json};
 
 pub(super) fn release(
@@ -26,6 +26,7 @@ pub(super) fn release(
         "age_hours":row["ageHours"],"seeders":row["seeders"],"leechers":row["leechers"],
         "rejected":rejected,"rejections":rejections,"info_url":safe_url(row["infoUrl"].as_str()),"mapped_episode_ids":mapped,
         "mapped_item_id":row.get("mappedSeriesId").or_else(||row.get("mappedMovieId")),
+        "mapped_season":row["mappedSeasonNumber"],
         "meets_min_seeders":minimum.and_then(|m|seeders.map(|s|s>=u64::from(m)))}),
     )
 }
@@ -140,4 +141,48 @@ fn safe_url(value: Option<&str>) -> Option<String> {
     }
 
     Some(url.into())
+}
+
+pub(super) fn grab_arguments(
+    kind: MediaType,
+    scope: &Scope,
+    release: &Value,
+    episodes: &[Episode],
+    maximum: usize,
+) -> Value {
+    if release["mapped_item_id"]
+        .as_u64()
+        .is_some_and(|id| id > 0 && id != u64::from(scope.item_id))
+    {
+        return Value::Null;
+    }
+
+    let mut args = json!({"source":scope.source,"item_id":scope.item_id,
+        "guid":release["guid"],"indexer_id":release["indexer_id"]});
+
+    if kind == MediaType::Movie {
+        return args;
+    }
+
+    if let Some(season) = scope.season {
+        args["season"] = json!(season);
+    } else if !scope.episode_ids.is_empty() {
+        args["episode_ids"] = json!(scope.episode_ids);
+    } else if let Some(ids) = release["mapped_episode_ids"].as_array().filter(|ids| {
+        !ids.is_empty()
+            && ids.len() <= maximum
+            && ids.iter().all(|id| {
+                episodes
+                    .iter()
+                    .any(|e| id.as_u64() == Some(u64::from(e.id)))
+            })
+    }) {
+        args["episode_ids"] = json!(ids);
+    } else if let Some(season) = release["mapped_season"].as_u64() {
+        args["season"] = json!(season);
+    } else {
+        return Value::Null;
+    }
+
+    args
 }

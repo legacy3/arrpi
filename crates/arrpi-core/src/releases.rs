@@ -56,6 +56,7 @@ const fn page_size() -> usize {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Grab {
+    /// Copy `candidate.grab_arguments` from `list_releases`. TV requires `episode_ids` or season.
     #[serde(flatten)]
     pub scope: Scope,
     pub guid: String,

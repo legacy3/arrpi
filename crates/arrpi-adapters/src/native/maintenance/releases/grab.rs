@@ -66,6 +66,33 @@ impl Native {
             return Err(ApiError::BAD_QUERY);
         }
 
+        if self.media_type == MediaType::Tv
+            && args.scope.episode_ids.is_empty()
+            && args.scope.season.is_none()
+        {
+            return Err(ApiError::RELEASE_SCOPE_REQUIRED);
+        }
+
+        let mut dispatched = false;
+
+        tokio::time::timeout(
+            self.command_timeout,
+            self.prepare_grab(args, &mut dispatched),
+        )
+        .await
+        .map_err(|error| {
+            crate::http::redacted_error(
+                &error,
+                if dispatched {
+                    ApiError::UNKNOWN_OUTCOME
+                } else {
+                    ApiError::TIMEOUT
+                },
+            )
+        })?
+    }
+
+    async fn prepare_grab(&self, args: Grab, dispatched: &mut bool) -> Result<Value, ApiError> {
         self.maintenance_version().await?;
         let rows = self.release_rows(&args.scope).await?;
         let row = rows
@@ -103,10 +130,15 @@ impl Native {
             ));
         }
 
-        self.dispatch_grab(&args, row).await
+        self.dispatch_grab(&args, row, dispatched).await
     }
 
-    async fn dispatch_grab(&self, args: &Grab, row: &Value) -> Result<Value, ApiError> {
+    async fn dispatch_grab(
+        &self,
+        args: &Grab,
+        row: &Value,
+        dispatched: &mut bool,
+    ) -> Result<Value, ApiError> {
         let before = self.queue_records().await?;
 
         if before
@@ -145,13 +177,9 @@ impl Native {
         }
 
         body["shouldOverride"] = json!(false);
+        *dispatched = true;
         self.post("release", &body).await?;
-        tokio::time::timeout(
-            self.command_timeout.min(Duration::from_secs(10)),
-            self.wait_grab(args, row, &seen),
-        )
-        .await
-        .map_err(|error| crate::http::redacted_error(&error, ApiError::UNKNOWN_OUTCOME))?
+        self.wait_grab(args, row, &seen).await
     }
 
     async fn wait_grab(

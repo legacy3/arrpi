@@ -38,6 +38,8 @@ const messages: Record<string, string> = {
     "This app version has not been verified for maintenance commands.",
   not_found: "This item or operation is no longer available.",
   permission_denied: "This account does not have permission for this action.",
+  release_scope_required:
+    "Select episodes or a season, or copy grab_arguments from the release listing. No download was submitted.",
   search_too_large:
     "This search exceeds the configured limit. Select fewer episodes or review MCP limits.",
   timeout: "The service took too long to respond. Try again shortly.",
@@ -98,6 +100,7 @@ const outcomes: Record<string, string> = {
   permission_denied: "Access denied",
   queue_timeout_retry_safe: "Queue timed out",
   queued: "Accepted",
+  release_scope_required: "Select episodes",
   resolved: "Resolved",
   running: "Running",
   search_too_large: "Search too large",

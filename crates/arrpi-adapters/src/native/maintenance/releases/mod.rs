@@ -25,29 +25,9 @@ impl Native {
         scope: &Scope,
     ) -> Result<Vec<Value>, ApiError> {
         scope.validate(self.max_episode_search)?;
-        self.item(scope.item_id).await?;
-        let queries = self.release_queries(scope).await?;
-        let _lease = self.normalizations.try_acquire()?;
-        let mut rows = Vec::new();
-        let mut size = 0usize;
-
-        for query in queries {
-            let bytes = self.fetch("release", &query).await?;
-
-            size = size
-                .checked_add(bytes.len())
-                .ok_or(ApiError::RESPONSE_TOO_LARGE)?;
-
-            if size > self.limit {
-                return Err(ApiError::RESPONSE_TOO_LARGE);
-            }
-
-            let page: Vec<Value> = serde_json::from_slice(&bytes)?;
-
-            rows.extend(page);
-        }
-
-        Ok(rows)
+        tokio::time::timeout(self.command_timeout, self.query_release_rows(scope))
+            .await
+            .map_err(|error| crate::http::redacted_error(&error, ApiError::TIMEOUT))?
     }
 
     pub(in super::super) async fn release_listing(&self, args: Listing) -> Result<Value, ApiError> {
@@ -66,7 +46,15 @@ impl Native {
         let mut items = Vec::new();
 
         for (index, row) in raw.iter().enumerate() {
-            let item = project::release(row, &episodes, args.min_seeders)?;
+            let mut item = project::release(row, &episodes, args.min_seeders)?;
+
+            item["grab_arguments"] = project::grab_arguments(
+                self.media_type,
+                &args.scope,
+                &item,
+                &episodes,
+                self.max_episode_search,
+            );
 
             if item["rejected"] == true {
                 rejected += 1;
@@ -122,6 +110,32 @@ impl Native {
             json!({"items":items,"enableSearch_semantics":"native enableInteractiveSearch; enableAutomaticSearch is reported separately"}),
             no_cache,
         ))
+    }
+
+    async fn query_release_rows(&self, scope: &Scope) -> Result<Vec<Value>, ApiError> {
+        self.item(scope.item_id).await?;
+        let queries = self.release_queries(scope).await?;
+        let _lease = self.normalizations.try_acquire()?;
+        let mut rows = Vec::new();
+        let mut size = 0usize;
+
+        for query in queries {
+            let bytes = self.fetch("release", &query).await?;
+
+            size = size
+                .checked_add(bytes.len())
+                .ok_or(ApiError::RESPONSE_TOO_LARGE)?;
+
+            if size > self.limit {
+                return Err(ApiError::RESPONSE_TOO_LARGE);
+            }
+
+            let page: Vec<Value> = serde_json::from_slice(&bytes)?;
+
+            rows.extend(page);
+        }
+
+        Ok(rows)
     }
 
     async fn release_queries(&self, scope: &Scope) -> Result<Vec<String>, ApiError> {

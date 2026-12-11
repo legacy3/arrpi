@@ -33,6 +33,10 @@ enum ErrorKind {
         "search exceeds configured episode limits; narrow its scope or adjust MCP search/batch limits"
     )]
     SearchTooLarge,
+    #[error(
+        "TV grabs require episode_ids or season from list_releases; no download was dispatched"
+    )]
+    ReleaseScopeRequired,
     #[error("media is not tracked by Seerr; request it first")]
     MediaNotTracked,
     #[error("only pending non-4K requests can be cancelled")]
@@ -93,6 +97,7 @@ impl ApiError {
     pub const UNSUPPORTED_MAINTENANCE_VERSION: Self =
         Self(ErrorKind::UnsupportedMaintenanceVersion);
     pub const SEARCH_TOO_LARGE: Self = Self(ErrorKind::SearchTooLarge);
+    pub const RELEASE_SCOPE_REQUIRED: Self = Self(ErrorKind::ReleaseScopeRequired);
     pub const MEDIA_NOT_TRACKED: Self = Self(ErrorKind::MediaNotTracked);
     pub const REQUEST_NOT_PENDING: Self = Self(ErrorKind::RequestNotPending);
     pub const CONFLICT: Self = Self(ErrorKind::Conflict);
@@ -192,7 +197,7 @@ impl ApiError {
     #[must_use]
     pub const fn status(self) -> u16 {
         match self.0 {
-            ErrorKind::BatchTimeout => 504,
+            ErrorKind::BatchTimeout | ErrorKind::Timeout => 504,
             ErrorKind::Conflict | ErrorKind::RequestNotPending => 409,
             ErrorKind::Unauthorized => 401,
             ErrorKind::Forbidden => 403,
@@ -201,6 +206,7 @@ impl ApiError {
             | ErrorKind::ProfileUnavailable
             | ErrorKind::UnsafeSearchProfile
             | ErrorKind::SearchTooLarge
+            | ErrorKind::ReleaseScopeRequired
             | ErrorKind::Configuration(_) => 400,
             ErrorKind::Busy
             | ErrorKind::QueueTimeout
@@ -215,7 +221,6 @@ impl ApiError {
             | ErrorKind::UnknownCommand { .. }
             | ErrorKind::ProfileMismatch { .. }
             | ErrorKind::Unavailable
-            | ErrorKind::Timeout
             | ErrorKind::UpstreamBadQuery
             | ErrorKind::ResponseTooLarge
             | ErrorKind::CalendarTooLarge
@@ -235,6 +240,7 @@ impl ApiError {
             ErrorKind::UnsafeSearchProfile => "unsafe_search_profile",
             ErrorKind::UnsupportedMaintenanceVersion => "maintenance_disabled_unverified_version",
             ErrorKind::SearchTooLarge => "search_too_large",
+            ErrorKind::ReleaseScopeRequired => "release_scope_required",
             ErrorKind::UpstreamBadQuery => "upstream_invalid_arguments",
             ErrorKind::UpstreamRateLimited => "upstream_rate_limited",
             ErrorKind::ResponseTooLarge => "upstream_response_too_large",
@@ -255,7 +261,8 @@ impl ApiError {
             ErrorKind::BadQuery => "invalid_arguments",
             ErrorKind::NotFound => "not_found",
             ErrorKind::Busy | ErrorKind::Capacity => "busy",
-            ErrorKind::Unavailable | ErrorKind::Timeout => "upstream_unavailable",
+            ErrorKind::Unavailable => "upstream_unavailable",
+            ErrorKind::Timeout => "upstream_timeout",
             ErrorKind::Rejected => "upstream_rejected",
             ErrorKind::Conflict => "configuration_changed",
             ErrorKind::Interrupted => "processing_interrupted",
@@ -266,6 +273,14 @@ impl ApiError {
     #[must_use]
     pub fn payload(self) -> Value {
         let mut value = serde_json::json!({"error":self.to_string(),"code":self.code()});
+
+        if self == Self::RELEASE_SCOPE_REQUIRED {
+            value["dispatched"] = serde_json::json!(false);
+            value["retry_safe"] = serde_json::json!(true);
+            value["follow_up"] = serde_json::json!(
+                "Copy a candidate's grab_arguments from list_releases, preview, then explicitly confirm."
+            );
+        }
 
         if self == Self::BATCH_TIMEOUT {
             value["retry_safe"] = serde_json::json!(true);
@@ -350,6 +365,8 @@ fn json_position(value: &Value, key: &str) -> Option<usize> {
 
 const PUBLIC_ERRORS: &[ApiError] = &[
     ApiError::BATCH_TIMEOUT,
+    ApiError::TIMEOUT,
+    ApiError::RELEASE_SCOPE_REQUIRED,
     ApiError::UPSTREAM_BAD_QUERY,
     ApiError::UPSTREAM_RATE_LIMITED,
     ApiError::RESPONSE_TOO_LARGE,

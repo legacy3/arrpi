@@ -401,3 +401,102 @@ async fn unrelated_native_history_cannot_prove_an_import() {
     assert_eq!(result["imported_count"], 0);
     assert_eq!(state.posts.lock().await.len(), 1);
 }
+
+#[tokio::test]
+async fn unscoped_tv_grab_never_searches_seasons_or_posts() {
+    let state = Arc::new(Native::default());
+    let (_n, api) = fixture(&["shows:release-grab"], Arc::clone(&state)).await;
+    let (status, value) = call(
+        &api,
+        "grab_release",
+        json!({"source":"shows","item_id":30,"guid":"good","indexer_id":2,"confirm":true}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(value["code"], "release_scope_required");
+    assert_eq!(value["dispatched"], false);
+    assert_eq!(value["retry_safe"], true);
+    assert!(state.queries.lock().await.is_empty());
+    assert!(state.posts.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn whole_series_listing_supplies_narrow_preview_and_confirm_arguments() {
+    let state = Arc::new(Native::default());
+    let (_n, api) = fixture(
+        &["shows:release-grab", "shows:library-view"],
+        Arc::clone(&state),
+    )
+    .await;
+    let (_, listing) = call(
+        &api,
+        "list_releases",
+        json!({"source":"shows","item_id":30}),
+    )
+    .await;
+    let mut args = listing["items"][0]["grab_arguments"].clone();
+
+    assert_eq!(args["episode_ids"], json!([2865]));
+    let (_, preview) = call(&api, "grab_release", args.clone()).await;
+
+    assert_eq!(preview["dry_run"], true);
+    assert!(state.posts.lock().await.is_empty());
+    args["confirm"] = json!(true);
+    let (_, grabbed) = call(&api, "grab_release", args).await;
+
+    assert_eq!(grabbed["grabbed"], true);
+    let queries = state.queries.lock().await;
+    let releases: Vec<_> = queries
+        .iter()
+        .filter(|(p, q)| p.ends_with("release") && !q.is_empty())
+        .collect();
+
+    assert_eq!(releases.len(), 3);
+    assert!(
+        releases
+            .iter()
+            .skip(1)
+            .all(|(_, q)| q == "seriesId=30&episodeId=2865")
+    );
+    assert_eq!(state.posts.lock().await.len(), 1);
+}
+
+#[tokio::test]
+async fn grab_time_budget_distinguishes_preflight_from_dispatched_uncertainty() {
+    for dispatched in [false, true] {
+        let state = Arc::new(Native::default());
+
+        state
+            .slow_release_read
+            .store(!dispatched, Ordering::Relaxed);
+        state
+            .slow_release_reply
+            .store(dispatched, Ordering::Relaxed);
+        let (_n, api) = fixture(&["shows:release-grab"], Arc::clone(&state)).await;
+        let (status,value) = call(&api,"grab_release",json!({"source":"shows","item_id":30,"episode_ids":[2865],"guid":"good","indexer_id":2,"confirm":true})).await;
+
+        assert_eq!(
+            value["code"],
+            if dispatched {
+                "unknown_outcome"
+            } else {
+                "upstream_timeout"
+            }
+        );
+        assert_eq!(
+            status,
+            if dispatched {
+                StatusCode::BAD_GATEWAY
+            } else {
+                StatusCode::GATEWAY_TIMEOUT
+            }
+        );
+        assert_eq!(state.posts.lock().await.len(), usize::from(dispatched));
+        assert_eq!(state.queue.lock().await.len(), usize::from(dispatched));
+
+        if dispatched {
+            assert_eq!(value["automatic_retry"], false);
+        }
+    }
+}

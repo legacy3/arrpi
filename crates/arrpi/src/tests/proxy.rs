@@ -561,7 +561,7 @@ async fn hung_source_does_not_starve_another_and_timeout_recovers() {
     );
     assert_eq!(
         job.await.expect("slow job finishes").status(),
-        StatusCode::BAD_GATEWAY,
+        StatusCode::GATEWAY_TIMEOUT,
         "total upstream timeout enforced"
     );
     slow.delay_millis.store(0, Ordering::Relaxed);

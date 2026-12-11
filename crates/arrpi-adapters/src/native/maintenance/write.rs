@@ -36,6 +36,7 @@ impl Native {
             .http
             .client()
             .post(url)
+            .timeout(self.command_timeout)
             .header("X-Api-Key", key)
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json")
